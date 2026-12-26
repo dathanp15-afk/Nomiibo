@@ -1,5 +1,6 @@
 #include "tiny_gd.h"
 #include "../common/driver.h"
+#include "vfs.h"
 
 #define GROUND_Y      56
 #define DINO_X        18
@@ -8,6 +9,7 @@
 #define JUMP_VEL     -22
 #define MAX_FALL      24
 #define MAX_OBS       4
+#define HI_SAVE_PATH  "/dino_hi.bin"
 
 // Standing & Jumping 8x8 T-Rex sprites
 static const uint8_t DINO_RUN1[8]  = {0x38, 0x30, 0x78, 0xFC, 0x7E, 0x1B, 0x9B, 0x0A};
@@ -15,7 +17,7 @@ static const uint8_t DINO_RUN2[8]  = {0x38, 0xB0, 0x78, 0x7C, 0xFE, 0x1B, 0x1B, 
 static const uint8_t DINO_JUMP[8]  = {0x38, 0x30, 0x78, 0xFC, 0xFC, 0x1B, 0x1B, 0x0A};
 static const uint8_t DINO_DEAD[8]  = {0x38, 0x30, 0x78, 0xFC, 0xFC, 0x1F, 0x1D, 0x0F};
 
-// Low-profile Crouching 8x4 T-Rex sprites (bottom 4 pixels of the 8x8 box)
+// Low-profile Crouching 8x4 T-Rex sprites
 static const uint8_t DINO_DUCK1[8] = {0x60, 0xE0, 0x70, 0xF0, 0x70, 0xD0, 0xB0, 0x20};
 static const uint8_t DINO_DUCK2[8] = {0x60, 0xE0, 0xF0, 0x70, 0xF0, 0x50, 0xB0, 0x20};
 
@@ -48,6 +50,32 @@ typedef struct {
 static obstacle_t obs[MAX_OBS];
 static uint32_t rng_state = 0x5EED1234U;
 static uint16_t hi_score = 0U;
+
+static void load_hi_score(void) {
+  vfs_driver_t *p_vfs = vfs_get_default();
+  if (p_vfs == NULL) {
+    return;
+  }
+  uint8_t buf[2] = {0U, 0U};
+  int32_t read_len = p_vfs->read_file_data(HI_SAVE_PATH, buf, sizeof(buf));
+  if (read_len == 2) {
+    uint16_t loaded = (uint16_t)(((uint16_t)buf[0] << 8U) | (uint16_t)buf[1]);
+    if (loaded <= 9999U) {
+      hi_score = loaded;
+    }
+  }
+}
+
+static void save_hi_score(uint16_t val) {
+  vfs_driver_t *p_vfs = vfs_get_default();
+  if (p_vfs == NULL) {
+    return;
+  }
+  uint8_t buf[2];
+  buf[0] = (uint8_t)((val >> 8U) & 0xFFU);
+  buf[1] = (uint8_t)(val & 0xFFU);
+  (void)p_vfs->write_file_data(HI_SAVE_PATH, buf, sizeof(buf));
+}
 
 static uint8_t next_rand(void) {
   rng_state ^= rng_state << 13U;
@@ -179,6 +207,7 @@ static void draw_frame(int16_t dino_y, uint8_t on_ground, uint8_t ducking, uint1
 
 int tiny_gd_run(void) {
   JOY_init();
+  load_hi_score();
 
   while (1) {
     int16_t dino_y_fp = (int16_t)((GROUND_Y - DINO_SIZE) * 4);
@@ -219,7 +248,6 @@ int tiny_gd_run(void) {
       uint8_t jump_btn = (uint8_t)(JOY_act_pressed() || JOY_left_pressed());
       uint8_t duck_btn = (uint8_t)(JOY_right_pressed() ? 1U : 0U);
 
-      // Jump (Center or Left)
       if (jump_btn != 0U && on_ground != 0U) {
         vel_y_fp = JUMP_VEL;
         on_ground = 0U;
@@ -227,7 +255,6 @@ int tiny_gd_run(void) {
         JOY_sound(160, 20);
       }
 
-      // Fast-drop in air or crouch on ground (Right)
       if (duck_btn != 0U) {
         if (on_ground == 0U && vel_y_fp < 14) {
           vel_y_fp = 14;
@@ -263,7 +290,6 @@ int tiny_gd_run(void) {
             uint8_t r = next_rand();
             if (score >= 80U && (r & 3U) == 0U) {
               obs[i].type = 2U;
-              // Alternate between mid-height birds (duckable!) and low birds
               obs[i].y = ((r & 4U) != 0U) ? (int16_t)(GROUND_Y - 13) : (int16_t)(GROUND_Y - 10);
             } else {
               obs[i].type = (uint8_t)(r & 1U);
@@ -275,7 +301,6 @@ int tiny_gd_run(void) {
         }
       }
 
-      // Shrink top of hitbox by 3px when crouching on the ground
       int16_t hit_top = (int16_t)(dino_y + ((on_ground != 0U && ducking != 0U) ? 4 : 1));
       int16_t hit_bot = (int16_t)(dino_y + 7);
 
@@ -301,15 +326,16 @@ int tiny_gd_run(void) {
 
       if ((tick & 1U) == 0U && score < 9999U) {
         score++;
+        if (score > hi_score) {
+          hi_score = score;
+        }
         if ((score % 100U) == 0U) {
           JOY_sound(180, 30);
         }
       }
 
       if (crashed != 0U) {
-        if (score > hi_score) {
-          hi_score = score;
-        }
+        save_hi_score(hi_score);
         JOY_sound(60, 140);
         draw_frame(dino_y, on_ground, ducking, score, 1U, tick);
         JOY_DLY_ms(550);
@@ -320,6 +346,7 @@ int tiny_gd_run(void) {
       JOY_DLY_ms(22);
       JOY_idle();
       if (JOY_exit()) {
+        save_hi_score(hi_score);
         return 0;
       }
     }
