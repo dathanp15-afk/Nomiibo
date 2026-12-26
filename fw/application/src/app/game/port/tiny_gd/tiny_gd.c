@@ -1,6 +1,6 @@
 #include "tiny_gd.h"
 #include "../common/driver.h"
-#include "vfs.h"
+#include "nrf.h"
 
 #define GROUND_Y      56
 #define DINO_X        18
@@ -9,7 +9,6 @@
 #define JUMP_VEL     -22
 #define MAX_FALL      24
 #define MAX_OBS       4
-#define HI_SAVE_PATH  "/dino_hi.bin"
 
 // Standing & Jumping 8x8 T-Rex sprites
 static const uint8_t DINO_RUN1[8]  = {0x38, 0x30, 0x78, 0xFC, 0x7E, 0x1B, 0x9B, 0x0A};
@@ -52,29 +51,21 @@ static uint32_t rng_state = 0x5EED1234U;
 static uint16_t hi_score = 0U;
 
 static void load_hi_score(void) {
-  vfs_driver_t *p_vfs = vfs_get_default();
-  if (p_vfs == NULL) {
-    return;
-  }
-  uint8_t buf[2] = {0U, 0U};
-  int32_t read_len = p_vfs->read_file_data(HI_SAVE_PATH, buf, sizeof(buf));
-  if (read_len == 2) {
-    uint16_t loaded = (uint16_t)(((uint16_t)buf[0] << 8U) | (uint16_t)buf[1]);
-    if (loaded <= 9999U) {
-      hi_score = loaded;
+  uint32_t reg = NRF_POWER->GPREGRET2;
+  if (reg != 0U && reg <= 255U) {
+    uint16_t restored = (uint16_t)(reg * 10U);
+    if (restored > hi_score) {
+      hi_score = restored;
     }
   }
 }
 
 static void save_hi_score(uint16_t val) {
-  vfs_driver_t *p_vfs = vfs_get_default();
-  if (p_vfs == NULL) {
-    return;
+  uint32_t scaled = (uint32_t)(val / 10U);
+  if (scaled > 255U) {
+    scaled = 255U;
   }
-  uint8_t buf[2];
-  buf[0] = (uint8_t)((val >> 8U) & 0xFFU);
-  buf[1] = (uint8_t)(val & 0xFFU);
-  (void)p_vfs->write_file_data(HI_SAVE_PATH, buf, sizeof(buf));
+  NRF_POWER->GPREGRET2 = scaled;
 }
 
 static uint8_t next_rand(void) {
