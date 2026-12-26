@@ -48,6 +48,7 @@ void JOY_OLED_data_start(uint8_t y) {
     hal_spi_bus_aquire(mui_u8g2_get_spi_device());
     JOY_OLED_set_pos(0, y);
 }
+
 void JOY_init() {
     hal_spi_bus_aquire(mui_u8g2_get_spi_device());
     JOY_OLED_write_cmd(0xA0); // Flip horizontal (180° X)
@@ -55,13 +56,22 @@ void JOY_init() {
     hal_spi_bus_release(mui_u8g2_get_spi_device());
     JOY_OLED_clear();
 }
+
+void JOY_idle() {
     app_sched_execute();
     mui_tick(mui());
     NRF_LOG_FLUSH();
 }
 
 uint8_t JOY_exit() {
-    return game_view_center_key_repeat_cnt() > 10; // about 3 sec
+    if (game_view_center_key_repeat_cnt() > 10) { // about 3 sec
+        hal_spi_bus_aquire(mui_u8g2_get_spi_device());
+        JOY_OLED_write_cmd(0xA1); // Restore horizontal for U8g2
+        JOY_OLED_write_cmd(0xC8); // Restore vertical for U8g2
+        hal_spi_bus_release(mui_u8g2_get_spi_device());
+        return 1;
+    }
+    return 0;
 }
 
 long map(long x, long in_min, long in_max, long out_min, long out_max) {
