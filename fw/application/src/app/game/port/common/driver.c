@@ -48,9 +48,13 @@ void JOY_OLED_data_start(uint8_t y) {
     hal_spi_bus_aquire(mui_u8g2_get_spi_device());
     JOY_OLED_set_pos(0, y);
 }
-void JOY_init() { JOY_OLED_clear(); }
-
-void JOY_idle() {
+void JOY_init() {
+    hal_spi_bus_aquire(mui_u8g2_get_spi_device());
+    JOY_OLED_write_cmd(0xA0); // Flip horizontal (180° X)
+    JOY_OLED_write_cmd(0xC0); // Flip vertical (180° Y)
+    hal_spi_bus_release(mui_u8g2_get_spi_device());
+    JOY_OLED_clear();
+}
     app_sched_execute();
     mui_tick(mui());
     NRF_LOG_FLUSH();
