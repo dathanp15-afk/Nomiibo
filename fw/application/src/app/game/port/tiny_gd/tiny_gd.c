@@ -9,15 +9,21 @@
 #define MAX_FALL      24
 #define MAX_OBS       4
 
-static const uint8_t DINO_RUN1[8] = {0x38, 0x30, 0x78, 0xFC, 0x7E, 0x1B, 0x9B, 0x0A};
-static const uint8_t DINO_RUN2[8] = {0x38, 0xB0, 0x78, 0x7C, 0xFE, 0x1B, 0x1B, 0x0A};
-static const uint8_t DINO_JUMP[8] = {0x38, 0x30, 0x78, 0xFC, 0xFC, 0x1B, 0x1B, 0x0A};
-static const uint8_t DINO_DEAD[8] = {0x38, 0x30, 0x78, 0xFC, 0xFC, 0x1F, 0x1D, 0x0F};
+// Standing & Jumping 8x8 T-Rex sprites
+static const uint8_t DINO_RUN1[8]  = {0x38, 0x30, 0x78, 0xFC, 0x7E, 0x1B, 0x9B, 0x0A};
+static const uint8_t DINO_RUN2[8]  = {0x38, 0xB0, 0x78, 0x7C, 0xFE, 0x1B, 0x1B, 0x0A};
+static const uint8_t DINO_JUMP[8]  = {0x38, 0x30, 0x78, 0xFC, 0xFC, 0x1B, 0x1B, 0x0A};
+static const uint8_t DINO_DEAD[8]  = {0x38, 0x30, 0x78, 0xFC, 0xFC, 0x1F, 0x1D, 0x0F};
 
-static const uint8_t CACTUS_SM[8] = {0x00, 0x38, 0x20, 0xFE, 0xFF, 0x10, 0x1C, 0x00};
-static const uint8_t CACTUS_LG[8] = {0x3C, 0x20, 0xFF, 0xFF, 0x20, 0x3E, 0x00, 0x00};
-static const uint8_t BIRD_1[8]    = {0x10, 0x18, 0x1C, 0x3E, 0x1C, 0x18, 0x10, 0x00};
-static const uint8_t BIRD_2[8]    = {0x10, 0x18, 0x14, 0x3A, 0x14, 0x18, 0x10, 0x00};
+// Low-profile Crouching 8x4 T-Rex sprites (bottom 4 pixels of the 8x8 box)
+static const uint8_t DINO_DUCK1[8] = {0x60, 0xE0, 0x70, 0xF0, 0x70, 0xD0, 0xB0, 0x20};
+static const uint8_t DINO_DUCK2[8] = {0x60, 0xE0, 0xF0, 0x70, 0xF0, 0x50, 0xB0, 0x20};
+
+// Cacti & Pterodactyl sprites
+static const uint8_t CACTUS_SM[8]  = {0x00, 0x38, 0x20, 0xFE, 0xFF, 0x10, 0x1C, 0x00};
+static const uint8_t CACTUS_LG[8]  = {0x3C, 0x20, 0xFF, 0xFF, 0x20, 0x3E, 0x00, 0x00};
+static const uint8_t BIRD_1[8]     = {0x10, 0x18, 0x1C, 0x3E, 0x1C, 0x18, 0x10, 0x00};
+static const uint8_t BIRD_2[8]     = {0x10, 0x18, 0x14, 0x3A, 0x14, 0x18, 0x10, 0x00};
 
 static const uint8_t DINO_DIGITS[10][3] = {
   {0x1F, 0x11, 0x1F},
@@ -68,7 +74,7 @@ static void draw_hud_number(uint8_t *row_buf, uint8_t x_start, uint16_t val) {
   }
 }
 
-static void draw_frame(int16_t dino_y, uint8_t on_ground, uint16_t score, uint8_t dead, uint16_t tick) {
+static void draw_frame(int16_t dino_y, uint8_t on_ground, uint8_t ducking, uint16_t score, uint8_t dead, uint16_t tick) {
   uint8_t hud_row[128];
   for (uint8_t i = 0U; i < 128U; i++) {
     hud_row[i] = 0x00U;
@@ -84,6 +90,8 @@ static void draw_frame(int16_t dino_y, uint8_t on_ground, uint16_t score, uint8_
   const uint8_t *dino_spr = DINO_JUMP;
   if (dead != 0U) {
     dino_spr = DINO_DEAD;
+  } else if (on_ground != 0U && ducking != 0U) {
+    dino_spr = (((tick >> 2U) & 1U) != 0U) ? DINO_DUCK1 : DINO_DUCK2;
   } else if (on_ground != 0U) {
     dino_spr = (((tick >> 2U) & 1U) != 0U) ? DINO_RUN1 : DINO_RUN2;
   }
@@ -176,6 +184,7 @@ int tiny_gd_run(void) {
     int16_t dino_y_fp = (int16_t)((GROUND_Y - DINO_SIZE) * 4);
     int16_t vel_y_fp = 0;
     uint8_t on_ground = 1U;
+    uint8_t ducking = 0U;
     uint16_t score = 0U;
     uint16_t tick = 0U;
     uint8_t spawn_timer = 20U;
@@ -186,8 +195,8 @@ int tiny_gd_run(void) {
 
     while (1) {
       rng_state += 13U;
-      draw_frame((int16_t)(dino_y_fp / 4), 1U, 0U, 0U, 0U);
-      if (JOY_act_pressed()) {
+      draw_frame((int16_t)(dino_y_fp / 4), 1U, 0U, 0U, 0U, 0U);
+      if (JOY_act_pressed() || JOY_left_pressed()) {
         JOY_sound(130, 35);
         JOY_DLY_ms(140);
         break;
@@ -207,10 +216,25 @@ int tiny_gd_run(void) {
         speed = 6;
       }
 
-      if (JOY_act_pressed() && (on_ground != 0U)) {
+      uint8_t jump_btn = (uint8_t)(JOY_act_pressed() || JOY_left_pressed());
+      uint8_t duck_btn = (uint8_t)(JOY_right_pressed() ? 1U : 0U);
+
+      // Jump (Center or Left)
+      if (jump_btn != 0U && on_ground != 0U) {
         vel_y_fp = JUMP_VEL;
         on_ground = 0U;
+        ducking = 0U;
         JOY_sound(160, 20);
+      }
+
+      // Fast-drop in air or crouch on ground (Right)
+      if (duck_btn != 0U) {
+        if (on_ground == 0U && vel_y_fp < 14) {
+          vel_y_fp = 14;
+        }
+        ducking = 1U;
+      } else {
+        ducking = 0U;
       }
 
       vel_y_fp = (int16_t)(vel_y_fp + GRAVITY);
@@ -237,9 +261,10 @@ int tiny_gd_run(void) {
             obs[i].active = 1U;
             obs[i].x = 128;
             uint8_t r = next_rand();
-            if (score >= 100U && (r & 3U) == 0U) {
+            if (score >= 80U && (r & 3U) == 0U) {
               obs[i].type = 2U;
-              obs[i].y = (int16_t)(GROUND_Y - 12);
+              // Alternate between mid-height birds (duckable!) and low birds
+              obs[i].y = ((r & 4U) != 0U) ? (int16_t)(GROUND_Y - 13) : (int16_t)(GROUND_Y - 10);
             } else {
               obs[i].type = (uint8_t)(r & 1U);
               obs[i].y = (int16_t)(GROUND_Y - 8);
@@ -249,6 +274,10 @@ int tiny_gd_run(void) {
           }
         }
       }
+
+      // Shrink top of hitbox by 3px when crouching on the ground
+      int16_t hit_top = (int16_t)(dino_y + ((on_ground != 0U && ducking != 0U) ? 4 : 1));
+      int16_t hit_bot = (int16_t)(dino_y + 7);
 
       uint8_t crashed = 0U;
       for (uint8_t i = 0U; i < MAX_OBS; i++) {
@@ -264,8 +293,8 @@ int tiny_gd_run(void) {
 
         if ((DINO_X + 6) > (obs[i].x + 2) &&
             (DINO_X + 2) < (obs[i].x + 6) &&
-            (dino_y + 7) > (obs[i].y + 2) &&
-            (dino_y + 1) < (obs[i].y + 7)) {
+            hit_bot > (obs[i].y + 2) &&
+            hit_top < (obs[i].y + 6)) {
           crashed = 1U;
         }
       }
@@ -282,12 +311,12 @@ int tiny_gd_run(void) {
           hi_score = score;
         }
         JOY_sound(60, 140);
-        draw_frame(dino_y, on_ground, score, 1U, tick);
+        draw_frame(dino_y, on_ground, ducking, score, 1U, tick);
         JOY_DLY_ms(550);
         break;
       }
 
-      draw_frame(dino_y, on_ground, score, 0U, tick);
+      draw_frame(dino_y, on_ground, ducking, score, 0U, tick);
       JOY_DLY_ms(22);
       JOY_idle();
       if (JOY_exit()) {
